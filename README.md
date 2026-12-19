@@ -14,6 +14,9 @@ playback, saved conversation history, and three colour themes.
   badge and a **Copy** button, bulleted/numbered lists, blockquotes,
   horizontal rules, links, bold/italic/inline code. All output is HTML-escaped
   first, so model output can never inject scripts.
+- **Image generation** — ask for a picture ("generate an image of a cat",
+  "draw a house", "photo of the moon") and Gemini renders it inline with a
+  caption. Set `GEMINI_IMAGE_MODEL` in `.env` to pick a different image model.
 - **Conversation history** — every chat is saved to `localStorage`, titled
   automatically from your first message, and restored after a refresh. Open,
   switch, or delete chats from the sidebar.
@@ -79,9 +82,12 @@ Create a file named `.env` in the project root:
 ```
 GEMINI_API_KEY=your_api_key_here
 GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_IMAGE_MODEL=gemini-3.1-flash-image
 ```
 
 Get a free key at **https://aistudio.google.com/apikey**.
+
+`GEMINI_IMAGE_MODEL` is optional — it defaults to `gemini-3.1-flash-image`.
 
 > `.env` is listed in `.gitignore` — it will never be pushed to GitHub.
 > Don't hardcode the key in any `.py` file either.
@@ -111,6 +117,8 @@ Chatbot/
 │   └── script.js           # Chat logic, Markdown renderer, voice, history
 ├── test_key.py             # Verifies the .env key loads
 ├── test_gemini.py          # Sends a test prompt to Gemini
+├── test_image.py           # Probes which image models your key can use
+├── test_image_helpers.py   # Unit tests for image intent + extraction
 ├── check_models.py         # Lists models available to your key
 └── openspec/               # Design specs for the project
 ```
@@ -146,6 +154,11 @@ Chatbot/
 { "reply": "Your answer, in Markdown." }
 ```
 
+**Image request** → `200` (when the message asks for a picture)
+```json
+{ "reply": "A red apple.", "image": { "data": "<base64>", "mime": "image/png" } }
+```
+
 **Client error** → `400`
 ```json
 { "error": "Please enter a message" }
@@ -166,6 +179,7 @@ Chatbot/
 | `Gemini model is missing in .env file` | Add the `GEMINI_MODEL` line, e.g. `gemini-3.5-flash-lite` |
 | `ModuleNotFoundError: No module 'flask'` | You're not in the venv — run `.\venv\Scripts\activate` first |
 | `429 / quota exceeded` | Free-tier rate limit — wait a minute or upgrade your Gemini plan |
+| `Image quota exceeded` | Image models have their own daily free-tier limit — wait for it to reset or enable billing in AI Studio |
 | Microphone doesn't work | Speech recognition needs Chrome/Edge on `http://localhost` or HTTPS |
 | UI looks unchanged after edits | Restart `python app.py` — Flask caches templates when debug is off |
 

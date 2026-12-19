@@ -1,5 +1,6 @@
 
 from pathlib import Path
+import base64
 from flask import Flask, render_template, request, jsonify
 from google import genai
 from google.genai import errors
@@ -14,6 +15,11 @@ config = dotenv_values(env_path)
 
 API_KEY = (config.get("GEMINI_API_KEY") or "").strip()
 MODEL = (config.get("GEMINI_MODEL") or "").strip()
+IMAGE_MODEL = (config.get("GEMINI_IMAGE_MODEL") or "").strip()
+
+if not IMAGE_MODEL:
+    # Image-capable models on the free tier
+    IMAGE_MODEL = "gemini-3.1-flash-image"
 
 if not MODEL:
     raise ValueError("Gemini model is missing in .env file")
@@ -22,6 +28,74 @@ if not API_KEY:
     raise ValueError("Gemini API key is missing in .env file")
 
 client = genai.Client(api_key=API_KEY)
+
+
+# Requests that clearly ask for a picture get the image model
+IMAGE_REQUEST_HINTS = (
+    "generate image",
+    "generate an image",
+    "generate a picture",
+    "create image",
+    "create an image",
+    "create a picture",
+    "make image",
+    "make an image",
+    "make a picture",
+    "draw ",
+    "draw a",
+    "draw an",
+    "picture of",
+    "image of",
+    "photo of",
+    "illustration of",
+    "render ",
+    "design a logo",
+    "logo of",
+    "give me an image",
+    "show me an image",
+    "an image of",
+    "a picture of",
+    "a photo of",
+)
+
+
+def wants_image(text):
+    """True when the message is asking for a generated picture."""
+
+    lowered = " " + text.lower().strip()
+
+    return any(hint in lowered for hint in IMAGE_REQUEST_HINTS)
+
+
+def extract_image(response):
+    """Pull the first generated image out of a Gemini response."""
+
+    for candidate in (getattr(response, "candidates", None) or []):
+
+        content = getattr(candidate, "content", None)
+        parts = getattr(content, "parts", None) or []
+
+        for part in parts:
+
+            inline = getattr(part, "inline_data", None)
+
+            if inline is not None and getattr(inline, "data", None):
+
+                data = inline.data
+
+                if isinstance(data, str):
+                    encoded = data
+                else:
+                    encoded = base64.b64encode(data).decode("ascii")
+
+                mime = inline.mime_type or "image/png"
+
+                return {
+                    "data": encoded,
+                    "mime": mime,
+                }
+
+    return None
 
 REPLY_LANGUAGES = {
     "en-IN": "English",
@@ -78,6 +152,61 @@ def chat():
             if language is not None
             else None
         )
+
+        # Picture requests go to the image model
+
+        if wants_image(user_message):
+
+            try:
+
+                image_response = client.models.generate_content(
+                    model=IMAGE_MODEL,
+                    contents=user_message,
+                )
+
+            except errors.APIError as image_error:
+
+                print("\n========== IMAGE API ERROR ==========")
+
+                print("Error code:", image_error.code)
+                print("Error message:", image_error.message)
+                print("Image model:", IMAGE_MODEL)
+
+                print("======================================\n")
+
+                image_error_messages = {
+                    400: "Invalid image request or API key.",
+                    401: "API authentication failed.",
+                    403: "API access denied.",
+                    404: "Image model not available.",
+                    429: "Image quota exceeded. Please try again later.",
+                    500: "Google server internal error.",
+                    503: "Image service temporarily unavailable.",
+                }
+
+                return jsonify({
+                    "error": image_error_messages.get(
+                        image_error.code,
+                        "Image generation failed."
+                    ),
+                    "code": image_error.code,
+                }), 502
+
+            image = extract_image(image_response)
+
+            if image is None:
+                return jsonify({
+                    "error": "The image model did not return an image. "
+                             "Please try a different description."
+                }), 502
+
+            caption = (image_response.text or "").strip()
+
+            return jsonify({
+                "reply": caption or "Here is your image.",
+                "image": image,
+            })
+
         response = client.models.generate_content(
             model=MODEL,
             contents=user_message,

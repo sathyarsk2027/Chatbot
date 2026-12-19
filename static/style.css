@@ -509,6 +509,44 @@ body {
                 transparent 100%);
 }
 
+/* Generated picture inside an answer */
+
+.message-image {
+    display: block;
+    max-width: min(100%, 512px);
+    width: auto;
+    height: auto;
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+    animation: imageIn 0.4s ease both;
+}
+
+@keyframes imageIn {
+
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.98);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .message-image {
+        animation: none;
+    }
+
+}
+
+
 .message-actions {
     display: flex;
     align-items: center;

@@ -65,7 +65,7 @@ function updateSendButton() {
 // 3. DISPLAY CHAT MESSAGES
 // =======================================
 
-function addMessage(sender, message, className, skipScroll) {
+function addMessage(sender, message, className, skipScroll, imageData) {
 
     const messageDiv = document.createElement("div");
 
@@ -109,6 +109,28 @@ function addMessage(sender, message, className, skipScroll) {
         messageText.textContent = message;
 
         body.appendChild(messageText);
+
+    }
+
+
+    // Generated picture sits above the controls
+
+    if (isBot && imageData && imageData.data) {
+
+        const picture = document.createElement("img");
+
+        picture.className = "message-image";
+
+        picture.src = "data:" +
+            (imageData.mime || "image/png") +
+            ";base64," +
+            imageData.data;
+
+        picture.alt = message || "Generated image";
+
+        picture.loading = "lazy";
+
+        body.appendChild(picture);
 
     }
 
@@ -834,19 +856,22 @@ async function sendMessage() {
 
         if (response.ok && typeof data.reply === "string") {
 
-            // Display AI answer
+            // Display AI answer (with a generated picture, if any)
 
             addMessage(
                 "Gemini AI",
                 data.reply,
-                "bot-message"
+                "bot-message",
+                false,
+                data.image
             );
 
             recordMessage(
                 "Gemini AI",
                 data.reply,
                 "bot-message",
-                targetChatId
+                targetChatId,
+                data.image
             );
 
             // Prepare automatic voice output
@@ -1278,7 +1303,36 @@ function saveConversations() {
 
     } catch (error) {
 
-        console.warn("Could not save conversations", error);
+        // Likely a quota overrun (images are large) — drop the
+        // picture data but keep the text history, then retry.
+
+        try {
+
+            const withoutImages = JSON.parse(
+                JSON.stringify(conversations)
+            );
+
+            withoutImages.forEach(function (conv) {
+                conv.messages.forEach(function (msg) {
+                    delete msg.image;
+                });
+            });
+
+            window.localStorage.setItem(
+                STORAGE_KEY,
+                JSON.stringify(withoutImages)
+            );
+
+            console.warn(
+                "Storage full: saved history without images",
+                error
+            );
+
+        } catch (retryError) {
+
+            console.warn("Could not save conversations", retryError);
+
+        }
 
     }
 
@@ -1329,7 +1383,7 @@ function getActiveConversation() {
 
 // Store a message so it survives a refresh
 
-function recordMessage(sender, text, className, targetId) {
+function recordMessage(sender, text, className, targetId, imageData) {
 
     const conv = findConversation(targetId || activeId);
 
@@ -1337,11 +1391,21 @@ function recordMessage(sender, text, className, targetId) {
         return;
     }
 
-    conv.messages.push({
+    const stored = {
         sender: sender,
         text: text,
         className: className
-    });
+    };
+
+    // Keep the generated picture with its message
+    if (imageData && imageData.data) {
+        stored.image = {
+            data: imageData.data,
+            mime: imageData.mime
+        };
+    }
+
+    conv.messages.push(stored);
 
     conv.updatedAt = Date.now();
 
@@ -1386,7 +1450,8 @@ function renderConversation(conv) {
                 stored.sender,
                 stored.text,
                 stored.className || "bot-message",
-                true
+                true,
+                stored.image
             );
 
         });
