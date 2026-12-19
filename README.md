@@ -1,4 +1,4 @@
-# ✦ Gemini Voice Assistant
+# ✦ Voice Assistant
 
 A ChatGPT-style voice chatbot built with **Flask** and the **Google Gemini API**.
 Type or speak your question, and get structured answers with real Markdown —
